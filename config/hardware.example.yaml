@@ -1,0 +1,26 @@
+# Provisional defaults from the task specification. They are not measurements.
+# Copy to hardware.local.yaml only after hardware discovery and calibration.
+schema_version: 1
+verification_status: NOT_TESTED
+
+system:
+  clock: CLOCK_MONOTONIC
+
+audio:
+  alsa_device: ""             # Set only after arecord -l / hw-params evidence.
+  sample_rate_hz: 48000       # Planned; must be verified on the MA-USB8.
+  channels: 8                 # Planned; must be verified on the MA-USB8.
+  sample_format: S16_LE       # Planned; must be verified on the MA-USB8.
+  raw_mic_channels: [0, 1, 2, 3, 4, 5]
+  microphone_geometry_file: ""
+
+camera:
+  v4l2_device: ""             # Set from a stable enumerated UVC path.
+  pixel_format: ""
+  width: 0
+  height: 0
+  fps: 0
+
+calibration:
+  camera_mount_yaw_deg: null
+  angle_to_image_mapping_file: ""

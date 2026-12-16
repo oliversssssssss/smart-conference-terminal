@@ -1,0 +1,31 @@
+# Local, machine-specific hardware configuration
+/config/hardware.local.yaml
+/config/*.local.json
+
+# CMake and compiler outputs
+/build/
+/cmake-build-*/
+/compile_commands.json
+
+# Real-device evidence and potentially sensitive captures
+/artifacts/**
+/results/**
+/.venv/
+__pycache__/
+*.pyc
+*.wav
+*.mp4
+*.mkv
+*.avi
+*.pcap
+
+# Credentials and local environment state
+*.key
+*.pem
+.env
+
+# Downloaded or converted model weights
+*.onnx
+*.tflite
+*.pt
+*.pth
