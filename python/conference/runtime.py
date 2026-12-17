@@ -12,10 +12,12 @@ import time
 import cv2
 import numpy as np
 
-from .core import DEFAULT_CHANNELS, Calibration, Direction, Localizer, Speaker, Track, Tracker, crop, match_face
+from .core import DEFAULT_CHANNELS, Calibration, Direction, Speaker, Track, Tracker, crop, match_face
 from .devices import AudioBuffer, Vision, audio_device, open_camera
 from .native import NativeSRP
 from .vad import Gate
+from .av04 import Array, localizer
+from .focus import MouthMotion, Screen, Votes
 
 ROOT = Path(__file__).resolve().parents[2]
 MODELS = ROOT / "models"
@@ -51,9 +53,10 @@ class Engine:
         self.analysis_ms = deque(maxlen=2000)
         self.vision_ms = deque(maxlen=2000)
         self.buffer = AudioBuffer()
+        self.recorder = self.meeting = None
         self.stop_event = Event()
         self.workers = []
-        self.audio_history = deque(maxlen=8)
+        self.audio_history = deque(maxlen=20)
 
     def start(self):
         if self.workers:
@@ -93,12 +96,14 @@ class Engine:
             device = audio_device(self.mic_name, self.mic_index)
             gate = Gate.load(MODELS / "speech_gate.json") if self.use_gate else None
             native = NativeSRP(self.native_path) if self.native_path else None
-            locator = Localizer(self.positions, self.channels, gate, native)
+            upright = isinstance(self.positions, Array)
+            locator = localizer(self.positions, self.channels, gate, native)
             with sd.InputStream(device=device.index, samplerate=48000, channels=8, dtype="int16",
                                 blocksize=960, latency="low", callback=self.buffer.callback) as stream:
                 self.audio_info = {"device": device.name, "index": device.index, "api": device.api,
                                    "rate": stream.samplerate, "channels": stream.channels,
                                    "dtype": stream.dtype, "reported_latency_s": stream.latency,
+                                   "array": "AV04 front" if upright else "legacy planar",
                                    "dsp_backend": "C++17" if native else "NumPy",
                                    "voice_gate": {"features": gate.feature_set, "threshold": gate.threshold} if gate else None}
                 self.audio_state = "已连接"
@@ -113,6 +118,12 @@ class Engine:
                             raise RuntimeError("音频回调超过 2 秒无数据")
                         continue
                     last_callback = time.monotonic()
+                    meeting = self.meeting
+                    if meeting:
+                        meeting.audio(data)
+                    recorder = self.recorder
+                    if recorder is not None:
+                        recorder.submit("audio", stamp, data)
                     if discontinuity or previous is None or number != previous + 1:
                         chunks.clear()
                     chunks.append(data)
@@ -144,6 +155,7 @@ class Engine:
             capture = open_camera(self.camera)
             vision = Vision(MODELS / "face_detection_yunet_2023mar.onnx")
             tracker = Tracker()
+            motion = MouthMotion() if isinstance(self.positions, Array) else None
             code = int(capture.get(cv2.CAP_PROP_FOURCC))
             self.video_info = {"source": self.camera, "backend": capture.getBackendName(),
                                "width": int(capture.get(cv2.CAP_PROP_FRAME_WIDTH)),
@@ -171,7 +183,12 @@ class Engine:
                 timestamps.append(stamp)
                 if stamp - last_detection >= .055:
                     started = time.perf_counter()
-                    tracks = tuple(tracker.update(vision.detect(frame), stamp))
+                    if motion is None:
+                        tracks = tuple(tracker.update(vision.detect(frame), stamp))
+                    else:
+                        found = vision.detect(frame, with_lips=True)
+                        faces = tracker.update([box for box, _ in found], stamp)
+                        tracks = tuple(motion.update(frame, faces, found))
                     self.vision_ms.append(1000 * (time.perf_counter() - started))
                     self.inferences += 1
                     self.faces_max = max(self.faces_max, len(tracks))
@@ -209,18 +226,15 @@ def percentiles(values):
 class Presentation:
     def __init__(self, calibration=None):
         self.calibration = calibration or Calibration()
-        self.speaker = Speaker()
+        self.reset_timing()
         self.mode = "wide"
         self.manual_id = None
         self.allow_provisional = False
-        self.region = self.last = None
-        self.coordinates = None
-        self.target = None
-        self.skew_ms = None
         self.reason = ""
 
     def reset_timing(self):
-        self.speaker = Speaker()
+        self.speaker = Speaker(.14 if isinstance(self.calibration, Screen) else .35)
+        self.votes = Votes()
         self.region = self.last = self.coordinates = self.skew_ms = self.target = None
 
     def update(self, video, audio):
@@ -230,17 +244,24 @@ class Presentation:
         recent_tracks = [track for track in video.tracks if now-track.timestamp <= .28]
         allowed = self.calibration.measured or self.allow_provisional
         if self.mode == "auto" and allowed:
-            candidate = match_face(direction, recent_tracks, now, self.calibration) if direction else None
+            if isinstance(self.calibration, Screen):
+                candidate = self.votes.select(direction, recent_tracks, now, self.calibration)
+            else:
+                candidate = match_face(direction, recent_tracks, now, self.calibration) if direction else None
             self.target = self.speaker.update(candidate, recent_tracks, now)
-            self.reason = "正在跟随" if self.target else "等待稳定声源与人脸"
+            self.reason = f"跟随  #{self.target}" if self.target else "等待稳定声源与人脸"
+            if isinstance(self.calibration, Screen) and not self.calibration.measured:
+                self.reason += "  ·  语音 + 嘴部活动"
         elif self.mode == "manual":
-            self.target = self.manual_id
+            self.target = self.manual_id if any(t.id == self.manual_id for t in recent_tracks) else None
             self.reason = "手动人脸"
         else:
             self.target = None
             self.reason = "等待标定" if self.mode == "auto" else "全景"
         if self.mode != "auto" or not allowed:
-            self.speaker = Speaker()
+            if self.speaker.candidate is not None or self.speaker.lock is not None or self.votes.history:
+                self.speaker = Speaker(.14 if isinstance(self.calibration, Screen) else .35)
+                self.votes = Votes()
         height, width = video.frame.shape[:2]
         track = next((t for t in recent_tracks if t.id == self.target), None)
         goal = np.asarray(crop(track.box if track else None, (width, height)), dtype=float)

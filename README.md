@@ -2,6 +2,16 @@
 
 Windows 本机支持 USB 摄像头预览、MA-USB8 多通道采集、声源角度估计、人脸追踪和电子特写。2026-12-10 复测确认 CH2 已有数据，默认启用 CH0～CH5 六路定位，原始采集为 8 路 48 kHz PCM16。当前板端部署目标为香橙派，详见 [部署说明](docs/orangepi_deployment.md)。
 
+## 双画面与多会场会议
+
+双击 **Start_AV04.cmd**，左侧保持全景，右侧显示当前发言人。F3 切换单、双画面。点 **局域网会议 → 开启会议**，用主机浏览器查看分会场，其他设备扫描邀请二维码加入。F9 录制总部节目。详见 [多会场拍摄指南](reports/AV04_MEETING.md)。
+
+## AV04 竖装终期演示
+
+**双击 [Start_AV04.cmd](Start_AV04.cmd)**，自动选择 USB Camera，启用语音与嘴部活动跟随。F1 全景、F2 自动、F9 开始或结束本地 MP4 录像、F11 纯画面。输出位于 `results/recordings`。需要显示左右角度时先运行五点向导。未填实测通道映射时，控制台不会直接把 USB 编号当作物理方位。
+
+[拍摄分镜、训练指标与限制](reports/AV04_FINAL.md) · [竖装几何](config/av04_geometry.json) · [方向可靠度模型](models/av04_focus.json)
+
 ## Windows 快速启动
 
 双击 `Start_Conference.cmd`。选择 `USB Camera` 后点 **启动采集**。
@@ -12,7 +22,7 @@ Windows 本机支持 USB 摄像头预览、MA-USB8 多通道采集、声源角�
 
 - **全景**显示完整画面和画面内的人脸编号，适合先检查硬件与角度。
 - **手动特写**按当前选中的人脸编号裁切。离开画面后平滑回到全景。
-- **自动跟随**使用本机标定文件。初次调试可勾选 **试用未标定自动跟随**。
+- **自动跟随**使用本机标定文件。AV04 未标定时默认启用 **未标定时用嘴部活动**。
 - 侧栏显示采样率、摄像头 FPS、声源角度、各通道电平及波形，频谱下拉框选择详细通道。
 - **停止**、`Esc` 或关闭窗口都会结束采集并释放设备。
 
@@ -24,7 +34,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/setup_windows.ps1
 
 ## 视听标定
 
-固定摄像头和麦阵。画面保留一人，在常用会议距离依次站到不同水平位置。每处持续讲话，显示稳定角度后点击 **采点**。建议覆盖画面左右两端并取得至少 5 个分散位置。点击 **拟合保存** 后选择自动跟随。更改装配方位或距离后重新标定。GUI 的采点拟合图像投影，独立测角验收需要量取真实角度。
+固定摄像头和麦阵，点击 **五点向导**。画面保留一人，对齐竖线连续说话，按提示移动。通过拟合校验后自动保存。也可手动采集至少五处不同位置后点击 **拟合保存**。更改装配方位或距离后重新标定。GUI 的采点拟合图像投影，独立测角验收需要量取真实角度。
 
 ## 测试入口
 
@@ -35,13 +45,13 @@ $env:PYTHONPATH = "python"
 $python = ".venv/Scripts/python.exe"
 & $python -m unittest discover -s tests -p "test_*.py" -v
 & $python tests/run_acceptance_simulation.py --output results/windows/synthetic_acceptance.json
-& $python -m conference.diagnostics live --seconds 20 --output results/windows/live_new.json
+& $python -m conference.diagnostics live --geometry config/av04_geometry.json --seconds 20 --output results/windows/live_new.json
 ```
 
-现场 DOA 的清单列为 `angle_deg,wav,distance_m,notes`。每个 WAV 应是 MA-USB8 的八通道 PCM16，路径相对清单，角度来自现场量取。用 `python/windows_audio_probe.py --record --api "Windows WDM-KS"` 逐个录制固定位置。
+AV04 物理测角需先填入经实测的通道映射副本 `config/av04.local.json`。现场 DOA 的清单列为 `angle_deg,wav,distance_m,notes`。每个 WAV 应是 MA-USB8 的八通道 PCM16，路径相对清单，角度来自现场量取。用 `python/windows_audio_probe.py --record --api "Windows WDM-KS"` 逐个录制固定位置。
 
 ```powershell
-& $python -m conference.field doa results/field/doa_manifest.csv --output results/field/doa_score.json
+& $python -m conference.field doa results/field/doa_manifest.csv --geometry config/av04.local.json --output results/field/doa_score.json
 ```
 
 现场选人由记录员在讲话开始时按画面人脸 ID 对应的数字键 1–9。每轮等待至少两秒后换人，三人应均匀轮换。只在自动跟随模式标记，结果包含人工按键误差。

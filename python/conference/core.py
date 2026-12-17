@@ -43,6 +43,7 @@ class Direction:
     timestamp: float
     speech: float = 0
     levels: tuple = ()
+    uv: tuple | None = None
 
 
 class Localizer:
@@ -57,15 +58,18 @@ class Localizer:
         self.angles = np.arange(-180, 180, 2)
         r = np.deg2rad(self.angles)
         self.units = np.stack((np.sin(r), np.cos(r)), axis=1)
+        self.build_delays()
+
+    def build_delays(self, speed=343):
         self.window = np.hanning(2048)
         f = np.fft.rfftfreq(4096, 1 / 48000)
         self.band = (f >= 200) & (f <= 7500)
         self.pairs = []
         for i, j in combinations(self.channels, 2):
             delta = self.positions[j] - self.positions[i]
-            bound = int(np.ceil(np.linalg.norm(delta) * 48000 / 343))
+            bound = int(np.ceil(np.linalg.norm(delta) * 48000 / speed))
             self.pairs.append((i, j, np.arange(-bound, bound + 1),
-                               (self.units @ delta) * 48000 / 343))
+                               (self.units @ delta) * 48000 / speed))
 
     def analyze(self, block, timestamp=None):
         t = time.monotonic() if timestamp is None else timestamp
@@ -148,6 +152,7 @@ class Track:
     id: int
     box: tuple
     timestamp: float
+    motion: float = 0.
 
     @property
     def center(self):
@@ -204,7 +209,8 @@ def match_face(direction, tracks, now, calibration):
 
 
 class Speaker:
-    def __init__(self):
+    def __init__(self, settle=.35):
+        self.settle = settle
         self.lock = self.candidate = None
         self.since = self.locked_at = self.seen = -math.inf
 
@@ -215,7 +221,7 @@ class Speaker:
             self.candidate, self.since = candidate, now
         if candidate is not None and candidate == self.lock:
             self.seen = now
-        elif candidate is not None and now-self.since >= .35 and (
+        elif candidate is not None and now-self.since >= self.settle and (
                 self.lock is None or now-self.locked_at >= .65):
             self.lock, self.seen, self.locked_at = candidate, now, now
         elif now-self.seen > 1.05:

@@ -98,7 +98,7 @@ class Vision:
         self.width = width
         self.detector = cv2.FaceDetectorYN.create(str(model), "", (320, 320), .80, .30, 100)
 
-    def detect(self, frame):
+    def detect(self, frame, with_lips=False):
         h, w = frame.shape[:2]
         height = max(1, round(h * self.width / w))
         image = self.cv.resize(frame, (self.width, height), interpolation=self.cv.INTER_AREA)
@@ -107,9 +107,12 @@ class Vision:
         if faces is None:
             return []
         boxes = []
-        for x, y, bw, bh in faces[:12, :4]:
+        for row in faces[:12]:
+            x, y, bw, bh = row[:4]
             left, top, right, bottom = np.clip(
                 [x / self.width, y / height, (x + bw) / self.width, (y + bh) / height], 0, 1)
             if right > left and bottom > top:
-                boxes.append((left, top, right - left, bottom - top))
+                box = tuple(map(float, (left, top, right-left, bottom-top)))
+                lips = (float((row[10]+row[12])/(2*self.width)), float((row[11]+row[13])/(2*height)))
+                boxes.append((box, lips) if with_lips else box)
         return boxes

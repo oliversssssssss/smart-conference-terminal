@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AV04 · 联席会议</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0c1017;color:#f4f6fb;font:15px "Microsoft YaHei UI",sans-serif}
+header,footer,.row{display:flex;align-items:center;gap:14px;flex-wrap:wrap}header{padding:17px 4vw;border-bottom:1px solid #273141}
+b{color:#ffca79;font:bold 19px Consolas,monospace;letter-spacing:2px}#count{margin-left:auto;color:#8cdfc3}
+main{max-width:1540px;margin:auto;padding:22px 4vw 118px}button,input{color:inherit;font:inherit;padding:12px 19px;border:none;border-radius:8px;background:#283244}
+input{width:100%;margin:12px 0 18px}button{cursor:pointer}button:hover{filter:brightness(1.15)}button:disabled{opacity:.55}
+.accent{background:#ffca79;color:#271d0d;font-weight:bold}.leave{background:#522833;color:#ffccd2}
+#lobby{margin:13vh auto 24px;max-width:490px;background:#161e2a;padding:32px;border-radius:16px}
+h1{font-size:25px;margin:14px 0}p,small{color:#aebed0;line-height:1.8}#notice{color:#ffca79;text-align:center;padding:8px}
+#grid{display:grid;grid-template-columns:minmax(0,2.3fr) minmax(240px,1fr);gap:18px;align-items:start}
+#stage{position:sticky;top:12px}#side{display:grid;gap:14px}
+.tile{background:#171f2b;border-radius:12px;overflow:hidden;position:relative;outline:1px solid #293445;cursor:pointer}
+.tile.talk{outline:2px solid #57dcae}.tile.talk span:before{content:"●  ";color:#57dcae}
+canvas{width:100%;aspect-ratio:16/9;object-fit:contain;display:block;background:#11161d}
+.tile span{display:block;padding:11px 14px}.tile em{position:absolute;top:41%;width:100%;text-align:center;color:#a6b6c9;font-style:normal}
+footer{position:fixed;bottom:0;left:0;right:0;justify-content:center;padding:14px;background:#141b26;border-top:1px solid #283140;z-index:3}
+[hidden]{display:none!important}#empty{padding:24px;text-align:center;border:1px dashed #435065;border-radius:10px}
+@media(max-width:800px){#grid{grid-template-columns:1fr}#stage{position:static}#side{grid-template-columns:1fr 1fr}button{font-size:13px;padding:11px}footer{gap:8px}main{padding:13px 12px 145px}.tile span{font-size:13px;padding:8px}.tile em{font-size:12px}#lobby{margin-top:7vh}}
+</style></head>
+<body><header><b>AV04</b> 联席会议 <span id="count">局域网</span></header>
+<main><section id="lobby"><small>MIEC &nbsp; / &nbsp; 智能视频会议终端</small>
+<h1 id="heading">加入分会场</h1>
+<p id="desc">加入后可收看总部和其他分会场。摄像头和麦克风默认关闭，开启后所有参会者都能看到或听到你。</p>
+<input id="name" maxlength="18" placeholder="分公司名称，例如 福州分公司" autocomplete="off">
+<button id="join" class="accent">进入会议</button></section>
+<div id="notice" role="status"></div>
+<section id="call" hidden><div id="grid"><div id="stage"></div><div><div id="side"></div><p id="empty">等待分公司加入</p></div></div>
+<p>点选画面可切换主画面。请佩戴耳机，避免其他设备的声音回到麦克风。</p>
+<footer><button id="home">总部画面</button><button id="camera">开启摄像头</button><button id="mic">开启麦克风</button><button id="speaker">静音播放</button><button id="leave" class="leave">离开会议</button></footer></section></main>
+<script>
+const $=id=>document.getElementById(id)
+const key=location.hash.slice(1), hq=location.protocol==='http:'
+if(hq){
+  $('heading').textContent='母公司总部'
+  $('desc').textContent='本机会议控制台负责发送总部画面与声音。进入会议可查看并收听各分公司。'
+  for(const id of ['name','camera','mic']) $(id).hidden=true
+  $('leave').textContent='退出监看'
+}
+let ws, ctx, output, id, camera, mic, node, timer, pin='0', video, source, loaded=false
+const tiles=new Map()
+const note=s=>$('notice').textContent=s
+function arrange(){
+  if(!tiles.has(pin))pin='0'
+  for(const [n,t] of tiles) $(pin===n?'stage':'side').append(t.el)
+  $('empty').hidden=tiles.size>1
+  $('count').textContent='总部  +  '+(tiles.size-1)+' 个分会场'
+}
+function members(names){
+  for(const [n,t] of tiles)if(!(n in names)){t.el.remove();tiles.delete(n)}
+  for(const [n,text] of Object.entries(names)){
+    if(tiles.has(n))continue
+    const el=document.createElement('article')
+    el.className='tile'
+    el.innerHTML='<canvas width="640" height="360"></canvas><em>等待画面</em><span></span>'
+    el.querySelector('span').textContent=text+(id===+n?'  ·  本机':'')
+    el.onclick=()=>{pin=n;arrange()}
+    tiles.set(n,{el,canvas:el.querySelector('canvas'),label:el.querySelector('em'),last:0,next:0,busy:false,talk:0})
+  }
+  arrange()
+}
+function paint(t,img){
+  if(!t)return
+  const c=t.canvas,w=img.videoWidth||img.width,h=img.videoHeight||img.height
+  if(c.width!==w||c.height!==h){c.width=w;c.height=h}
+  c.getContext('2d').drawImage(img,0,0)
+  t.label.hidden=true;t.last=performance.now()
+}
+function clear(t){
+  if(!t)return
+  t.canvas.getContext('2d').clearRect(0,0,t.canvas.width,t.canvas.height)
+  t.label.hidden=false;t.label.textContent='暂无画面';t.last=0
+}
+setInterval(()=>{for(const t of tiles.values()){
+  if(t.last&&performance.now()-t.last>2200)clear(t)
+  t.el.classList.toggle('talk',performance.now()<t.talk)
+}},200)
+async function receive(event){
+  if(typeof event.data==='string'){
+    const m=JSON.parse(event.data)
+    if('id' in m){
+      id=m.id;$('lobby').hidden=true;$('call').hidden=false;note('')
+    }else members(m.members)
+    return
+  }
+  const bytes=new Uint8Array(event.data), t=tiles.get(String(bytes[0]))
+  if(!t)return
+  if(bytes[1]===1&&!t.busy){
+    t.busy=true
+    try{
+      const img=await createImageBitmap(new Blob([bytes.subarray(2)],{type:'image/jpeg'}))
+      paint(t,img);img.close()
+    }catch{}finally{t.busy=false}
+  }else if(bytes[1]===3)clear(t)
+  else if(bytes[1]===2&&ctx&&ctx.state==='running'){
+    const pcm=new Int16Array(event.data,2), b=ctx.createBuffer(1,pcm.length,16000)
+    const f=b.getChannelData(0)
+    let power=0
+    for(let i=0;i<f.length;i++){f[i]=pcm[i]/32768;power+=f[i]*f[i]}
+    if(power/f.length>.00025)t.talk=performance.now()+350
+    const start=ctx.currentTime
+    if(t.next>start+.22)return
+    if(t.next<start+.005)t.next=start+.07
+    const sound=ctx.createBufferSource()
+    sound.buffer=b;sound.connect(output);sound.start(t.next);t.next+=b.duration
+  }
+}
+function send(kind,chunk){
+  if(ws?.readyState===1 && ws.bufferedAmount<250000)
+    ws.send(new Blob([new Uint8Array([kind]),chunk]))
+}
+function offCamera(){
+  clearInterval(timer);camera?.getTracks().forEach(t=>t.stop());camera=null
+  clear(tiles.get(String(id)));send(3,'');$('camera').textContent='开启摄像头'
+}
+function offMic(){
+  node?.disconnect();source?.disconnect();node=source=null
+  mic?.getTracks().forEach(t=>t.stop());mic=null;$('mic').textContent='开启麦克风'
+}
+$('camera').onclick=async()=>{
+  if(camera)return offCamera()
+  $('camera').disabled=true
+  try{
+    const session=ws
+    camera=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:640},height:{ideal:360},frameRate:{ideal:15}}})
+    if(ws!==session||ws.readyState!==1)return offCamera()
+    video=document.createElement('video');video.muted=true;video.playsInline=true;video.srcObject=camera
+    await video.play()
+    if(!camera)return
+    const c=document.createElement('canvas')
+    const scale=Math.min(1,640/Math.max(video.videoWidth,video.videoHeight))
+    c.width=Math.max(1,Math.round(video.videoWidth*scale));c.height=Math.max(1,Math.round(video.videoHeight*scale))
+    const current=camera
+    current.getVideoTracks()[0].onended=offCamera
+    timer=setInterval(()=>{
+      if(video.readyState<2)return
+      c.getContext('2d').drawImage(video,0,0,c.width,c.height)
+      paint(tiles.get(String(id)),c)
+      c.toBlob(blob=>{if(blob&&blob.size<175000&&camera===current)send(1,blob)},'image/jpeg',.69)
+    },100)
+    $('camera').textContent='关闭摄像头';note('')
+  }catch(e){offCamera();note('摄像头不可用，请检查浏览器权限、设备占用和 HTTPS 证书。')}
+  finally{$('camera').disabled=false}
+}
+$('mic').onclick=async()=>{
+  if(mic)return offMic()
+  $('mic').disabled=true
+  try{
+    const session=ws
+    await ctx.resume()
+    if(!loaded){await ctx.audioWorklet.addModule('/mic.js');loaded=true}
+    mic=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}})
+    if(ws!==session||ws.readyState!==1)return offMic()
+    mic.getAudioTracks()[0].onended=offMic
+    source=ctx.createMediaStreamSource(mic)
+    node=new AudioWorkletNode(ctx,'voice')
+    const current=mic
+    node.port.onmessage=e=>{if(mic===current)send(2,e.data)}
+    source.connect(node);node.connect(ctx.destination)
+    $('mic').textContent='关闭麦克风';note('')
+  }catch(e){offMic();note('麦克风不可用，请检查浏览器权限、AudioWorklet 和 HTTPS 证书。')}
+  finally{$('mic').disabled=false}
+}
+$('home').onclick=()=>{pin='0';arrange()}
+$('speaker').onclick=()=>{
+  ctx.resume();output.gain.value=output.gain.value?0:1
+  $('speaker').textContent=output.gain.value?'静音播放':'恢复播放'
+}
+$('join').onclick=async()=>{
+  if(!key)return note('邀请信息不完整，请使用总部提供的完整链接。')
+  $('join').disabled=true
+  try{
+    ctx=new AudioContext();output=ctx.createGain();output.connect(ctx.destination)
+    await ctx.resume()
+    ws=new WebSocket((hq?'ws://':'wss://')+location.host+'/room')
+    ws.binaryType='arraybuffer'
+    ws.onopen=()=>ws.send(JSON.stringify({key,name:$('name').value}))
+    ws.onmessage=receive
+    ws.onclose=event=>{
+      offCamera();offMic();ctx.close();loaded=false
+      for(const t of tiles.values())t.el.remove()
+      tiles.clear();pin='0';$('speaker').textContent='静音播放'
+      $('call').hidden=true;$('lobby').hidden=false;$('join').disabled=false
+      note(event.code===4002?'会场已满或总部监看已打开':event.code===4001?'邀请无效，请重新扫码':'已断开会议连接')
+    }
+  }catch{note('连接失败，请使用最新版浏览器重新加入。');$('join').disabled=false}
+}
+$('leave').onclick=()=>ws.close()
+window.addEventListener('pagehide',()=>{offMic();offCamera();ws?.close()})
+</script></body></html>

@@ -13,7 +13,9 @@ import cv2
 import numpy as np
 from scipy.io import wavfile
 
-from .core import DEFAULT_CHANNELS, Calibration, Localizer, Tracker, parse_channels
+from .core import DEFAULT_CHANNELS, Tracker, parse_channels
+from .av04 import Array, localizer, read_layout
+from .focus import Screen
 from .analysis import TRACE_FIELDS, direction_row, pcm_statistics
 from .devices import Vision, camera_choices, select_camera
 from .runtime import Engine, MODELS, Presentation, load_calibration, save_calibration
@@ -56,7 +58,7 @@ def live(args):
     if source is None and not args.audio_only:
         source = select_camera(choices, args.camera_name)
     channels = args.channels
-    positions = json.loads(args.geometry.read_text(encoding="utf-8")) if args.geometry else None
+    positions = read_layout(args.geometry)
     engine = Engine(source, not args.no_rotate, args.mic_name, args.mic_index,
                     channels=channels, positions=positions, use_gate=args.gate, native_path=args.native,
                     video_enabled=not args.audio_only)
@@ -66,7 +68,10 @@ def live(args):
     performance = output.with_suffix(".csv")
     process = process_stats()
     cv2.setNumThreads(2)
-    mapping = load_calibration(args.calibration, not args.no_rotate) if args.calibration else None
+    if isinstance(positions, Array):
+        mapping = Screen.load(args.calibration) if args.calibration else Screen()
+    else:
+        mapping = load_calibration(args.calibration, not args.no_rotate) if args.calibration else None
     presentation = Presentation(mapping)
     presentation.mode, presentation.allow_provisional = "auto", args.provisional
     updates = locks = 0
@@ -75,7 +80,7 @@ def live(args):
     started = time.monotonic()
     next_record = started
     last_audio = None
-    direction_windows = valid_directions = 0
+    direction_windows = valid_directions = valid_vectors = 0
     throttled_before = pi_throttling()
     engine.start()
     try:
@@ -95,6 +100,7 @@ def live(args):
                     trace.writerow(direction_row(audio.direction, last_audio-started))
                     direction_windows += 1
                     valid_directions += audio.direction.angle is not None
+                    valid_vectors += audio.direction.uv is not None
                 video = engine.video
                 if video is not None and video.time != last:
                     last = video.time
@@ -125,6 +131,7 @@ def live(args):
                   "pi_throttled_after": pi_throttling(),
                   "active_channels": channels, "measured_calibration": presentation.calibration.measured,
                   "observed_direction_windows": direction_windows, "valid_direction_windows": valid_directions,
+                  "accepted_uv_windows": valid_vectors,
                   "provisional_follow": presentation.allow_provisional,
                   "frames_with_auto_lock": locks,
                   "absolute_av_timestamp_skew_ms_p95": float(np.percentile(skew, 95)) if skew else None,
@@ -140,8 +147,8 @@ def replay(args):
         if rate != 48000 or pcm.ndim != 2 or pcm.shape[1] != 8 or pcm.dtype != np.int16:
             raise ValueError("Expected 8ch 48 kHz int16 WAV")
         gate = Gate.load(MODELS / "speech_gate.json")
-        positions = json.loads(args.geometry.read_text(encoding="utf-8")) if args.geometry else None
-        raw, gated = Localizer(positions, args.channels), Localizer(positions, args.channels, gate=gate)
+        positions = read_layout(args.geometry)
+        raw, gated = localizer(positions, args.channels), localizer(positions, args.channels, gate=gate)
         windows = [pcm[i:i+2048] for i in range(0, len(pcm)-2047, 2880)]
         estimates = [raw.analyze(block, timestamp=i*.06) for i, block in enumerate(windows)]
         gated_estimates = [gated.analyze(block) for block in windows]
@@ -154,6 +161,7 @@ def replay(args):
                          "voice_gate": {"features": gate.feature_set, "threshold": gate.threshold},
                          "geometry_source": str(args.geometry) if args.geometry else "provisional_default",
                          "windows": len(windows),
+                         "accepted_uv_windows": sum(item.uv is not None for item in estimates),
                          "angles_without_gate": sum(item.angle is not None for item in estimates),
                          "angles_with_gate": sum(item.angle is not None for item in gated_estimates)}
     if args.video:
@@ -224,7 +232,7 @@ def main():
     probe.add_argument("--gate", action="store_true")
     probe.add_argument("--native", type=Path, help="CMake-built ee401_srp shared library")
     probe.add_argument("--calibration", type=Path)
-    probe.add_argument("--geometry", type=Path, help="JSON array of six [x_m,y_m] pairs in PCM order")
+    probe.add_argument("--geometry", type=Path, help="AV04 profile or legacy six [x_m,y_m] pairs in PCM order")
     probe.add_argument("--channels", type=parse_channels, default=DEFAULT_CHANNELS)
     probe.add_argument("--audio-only", action="store_true")
     probe.add_argument("--provisional", action="store_true")

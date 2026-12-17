@@ -25,10 +25,12 @@ def pcm_statistics(pcm):
                                         if np.array_equal(pcm[:, i], pcm[:, j])]}
 
 
-TRACE_FIELDS = ["seconds", "angle_deg", "confidence", "pairs", "speech"] + [f"rms_ch{i}" for i in range(8)]
+TRACE_FIELDS = ["seconds", "angle_deg", "confidence", "pairs", "speech", "basis_u", "basis_v"] + [f"rms_ch{i}" for i in range(8)]
 
 
 def direction_row(direction, seconds):
     return {"seconds": seconds, "angle_deg": direction.angle, "confidence": direction.confidence,
             "pairs": direction.pairs, "speech": direction.speech,
+            "basis_u": direction.uv[0] if direction.uv is not None else None,
+            "basis_v": direction.uv[1] if direction.uv is not None else None,
             **{f"rms_ch{i}": level for i, level in enumerate(direction.levels)}}

@@ -1,0 +1,143 @@
+{
+  "model": "MIEC-AV04",
+  "revision": "1.0",
+  "units": {
+    "length": "mm",
+    "angle": "deg",
+    "time": "ms"
+  },
+  "status": "Nominal geometry only. Calibrate on the assembled device.",
+  "axes": {
+    "x": "right in upright unmirrored camera frame, LEFT in device front view",
+    "y": "down along frame",
+    "z": "normal toward participants",
+    "handedness": "right"
+  },
+  "origins": {
+    "M": "centroid of four array seat tips",
+    "B": "centroid of four camera seat tips",
+    "A": "centroid of the six outer acoustic ports",
+    "C": "camera projection center"
+  },
+  "mechanical": {
+    "B_minus_M_mm": [0, -64, -8],
+    "vector_axes": "B_minus_M_mm uses audio axes. Only layout fields use layout_axes.",
+    "origin_of_frame_mm": "bottom center of frame on back face",
+    "layout_axes": [
+      "right in front view",
+      "up along frame",
+      "normal toward participants"
+    ],
+    "frame_w_h_web_mm": [66, 142, 3.2],
+    "M_layout_mm": [0, 62, 25.2],
+    "B_layout_mm": [0, 126, 17.2],
+    "array_post_xy_pitch_mm": [40, 40],
+    "camera_post_xy_pitch_mm": [24.24, 26.1],
+    "array_post_h_mm": 22,
+    "camera_post_h_mm": 14,
+    "feet_outer_w_depth_mm": [58, 110],
+    "foot_center_pitch_mm": 54,
+    "badge_whd_mm": [92, 18, 2.36],
+    "array_peg_d_mm": 2.9,
+    "camera_peg_d_mm": 1.95,
+    "foot_depth_height_thickness_mm": [110, 25, 4],
+    "badge_bottom_H_mm": 2.2,
+    "badge_body_center_D_mm": 15,
+    "slot_reference_layout_mm": [0, 11, 1.6]
+  },
+  "desk": {
+    "D": "from front tip of feet toward rear",
+    "H": "up from table",
+    "seat_depth_height_mm": 14.5,
+    "selected_tilt_deg": null,
+    "poses_if_fully_seated": [
+      {
+        "tilt_deg": 0,
+        "slot_d_mm": 67,
+        "M_DH_mm": [43.4, 65.5],
+        "B_DH_mm": [51.4, 129.5],
+        "frame_top_H_mm": 145.5
+      },
+      {
+        "tilt_deg": 10,
+        "slot_d_mm": 56,
+        "M_DH_mm": [41.6146, 68.8233],
+        "B_DH_mm": [60.6065, 130.4618],
+        "frame_top_H_mm": 145.53
+      },
+      {
+        "tilt_deg": 20,
+        "slot_d_mm": 45,
+        "M_DH_mm": [40.2663, 70.496],
+        "B_DH_mm": [69.6731, 127.9002],
+        "frame_top_H_mm": 142.28
+      },
+      {
+        "tilt_deg": 30,
+        "slot_d_mm": 34,
+        "M_DH_mm": [39.0618, 70.4673],
+        "B_DH_mm": [77.99, 121.8929],
+        "frame_top_H_mm": 135.14
+      }
+    ]
+  },
+  "audio": {
+    "board_assumption": "MA-USB8 D80 six-ring reference firmware; verify before use",
+    "layout": "P0 at top, P1..P5 clockwise from LED side, camera above. Not USB indices.",
+    "origin": "A",
+    "mic_xyz_mm": [
+      [0, -40.0, 0],
+      [-34.641016, -20.0, 0],
+      [-34.641016, 20.0, 0],
+      [0, 40.0, 0],
+      [34.641016, 20.0, 0],
+      [34.641016, -20.0, 0]
+    ],
+    "radius_mm": 40,
+    "channel_index_base": 0,
+    "firmware": null,
+    "reference_stream": {
+      "channels": 8,
+      "format": "S16_LE",
+      "sample_rate_hz": 48000,
+      "raw_candidates": [0, 1, 2, 3, 4, 5],
+      "beamformer_output": 6,
+      "unassigned_for_localization": [7]
+    },
+    "channel_for_P0_to_P5": [null, null, null, null, null, null],
+    "measured_sample_rate_hz": null,
+    "speed_of_sound_m_s": null
+  },
+  "camera": {
+    "model": "HX200S",
+    "reference_image_wh_px": [1920, 1080],
+    "stream_wh_px": null,
+    "fps": null,
+    "mirrored": null,
+    "camera_model": null,
+    "K_px": null,
+    "distortion_coeffs": null
+  },
+  "calibration": {
+    "formula": "p_C = R_CA @ p_A + t_CA_mm; t_CA_mm = -R_CA @ C_in_A_mm",
+    "R_CA": null,
+    "C_in_A_mm": null,
+    "t_CA_mm": null,
+    "audio_minus_video_ms": null,
+    "latency_drift_ms_per_min": null,
+    "verified": false
+  },
+  "sources": {
+    "mic": "https://wiki.sipeed.com/hardware/zh/modules/micarray.html",
+    "usb": "https://en.wiki.sipeed.com/hardware/zh/modules/micarray_usbboard_bl616.html",
+    "usb_en": "https://wiki.sipeed.com/hardware/en/modules/micarray_usbboard_bl616.html",
+    "cam": "https://docs.opencv.org/4.13.0/d9/d0c/group__calib3d.html"
+  },
+  "hardware_reference": {
+    "array_board_wh_mm": [77.93, 88.68],
+    "array_hole_d_mm": 3.2,
+    "camera_board_wh_mm": [30, 26],
+    "lens_max_d_approx_mm": 18,
+    "camera_notch_drawing_xy_mm": [24, 23]
+  }
+}

@@ -8,7 +8,8 @@ from pathlib import Path
 import numpy as np
 from scipy.io import wavfile
 
-from .core import DEFAULT_CHANNELS, Localizer, parse_channels
+from .core import DEFAULT_CHANNELS, parse_channels
+from .av04 import Array, localizer, read_layout
 from .diagnostics import write
 
 
@@ -91,8 +92,10 @@ def main():
         command.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     if args.command == "doa":
-        geometry = json.loads(args.geometry.read_text(encoding="utf-8")) if args.geometry else None
-        result = angle_trials(args.manifest, Localizer(geometry, args.channels))
+        geometry = read_layout(args.geometry)
+        if isinstance(geometry, Array) and not geometry.mapping:
+            parser.error("AV04 physical DOA requires a verified channel_for_P0_to_P5")
+        result = angle_trials(args.manifest, localizer(geometry, args.channels))
     else:
         with args.events.open(encoding="utf-8") as stream:
             result = speaker_trials(json.loads(line) for line in stream if line.strip())
